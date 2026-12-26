@@ -2,6 +2,7 @@
 
 Use `node scripts/new-studio.mjs <slug> --topic "<prompt>"` from the repository root. New projects go here by default. Existing examples retain their v4 paths.
 
+- [dva-c03](dva-c03/): a course page with twelve labs for the AWS Developer Associate exam
 - [concert-grand-piano](../concert-grand-piano/)
 - [helion-polaris](../helion-polaris/)
 - [lru-studio](../lru-studio/)
