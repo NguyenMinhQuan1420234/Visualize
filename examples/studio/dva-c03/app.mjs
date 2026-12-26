@@ -14,21 +14,31 @@ try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 const answers = id => saved[id]?.quiz ?? [], isDone = id => labOf(id).quiz.every((_, i) => answers(id)[i]), doneSet = () => new Set(LABS.filter(l => isDone(l.id)).map(l => l.id));
 
-const state = { lab: null, step: 0, p: {}, t: 0, hold: 0, from: 0, to: 1, playing: false, own: false, muted: Boolean(saved.muted), theme: saved.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), hot: null };
+const state = { lab: null, step: 0, p: {}, t: 0, hold: 0, from: 0, to: 1, playing: false, own: false, muted: Boolean(saved.quiet), theme: saved.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), hot: null };
 const board = createBoard($("#canvas"), state.theme), audio = new Audio(); let timer = 0, rendered = "";
 
 function setTheme(t) { state.theme = t; document.documentElement.dataset.theme = t; board.setTheme(t); $("#theme").textContent = t === "dark" ? "Light" : "Dark"; }
-function setMuted(m) { state.muted = m; audio.muted = m; $("#mute").textContent = m ? "Sound off" : "Sound on"; $("#mute").setAttribute("aria-pressed", String(!m)); }
+function setMuted(m) { state.muted = m; audio.muted = m; $("#mute").textContent = m ? "Turn sound on" : "Mute"; paintPlay(); }
 
 function stop() { state.playing = false; clearTimeout(timer); audio.pause(); audio.onended = null; paintPlay(); }
-function paintPlay() { $("#play").textContent = state.playing ? "Pause" : "Play lesson"; }
+function paintPlay() { $("#play").textContent = state.playing ? "Pause" : state.muted ? "Play without sound" : "Play with sound"; }
+/** One object URL per clip: Safari is unreliable with audio in data URLs. */
+const clipUrls = new Map();
+function clipUrl(say, clip) {
+  if (!clipUrls.has(say)) clipUrls.set(say, URL.createObjectURL(new Blob([Uint8Array.from(atob(clip.audio), c => c.charCodeAt(0))], { type: clip.type })));
+  return clipUrls.get(say);
+}
+/** Say the current step. It moves on by itself only while the whole lesson is playing. */
 function speak() {
-  clearTimeout(timer); audio.pause(); audio.onended = null;
+  clearTimeout(timer); audio.pause(); audio.onended = null; $("#silent").hidden = true;
   const say = state.lab.steps[state.step].say, clip = VOICE[say], next = () => { timer = setTimeout(() => { if (!state.playing) return; if (state.step < state.lab.steps.length - 1) { goStep(state.step + 1); speak(); } else stop(); }, 900); };
-  if (clip) { audio.src = `data:${clip.type};base64,${clip.audio}`; audio.muted = state.muted; audio.onended = next; audio.play().catch(e => { if (e.name !== "AbortError") timer = setTimeout(next, clip.duration * 1000); }); }
+  if (clip) { audio.src = clipUrl(say, clip); audio.muted = state.muted; audio.onended = next; audio.play().catch(e => { if (e.name === "AbortError") return; $("#silent").hidden = false; timer = setTimeout(next, clip.duration * 1000); }); }
   else timer = setTimeout(next, say.split(" ").length * 380);
 }
 function play() { if (state.playing) return stop(); if (state.own || state.step === state.lab.steps.length - 1) goStep(state.own ? state.step : 0); state.playing = true; paintPlay(); speak(); }
+
+/** The reader chose a step: show it and say it. */
+function visit(i) { goStep(Math.max(0, Math.min(state.lab.steps.length - 1, i))); speak(); }
 
 function goStep(i) {
   const lab = state.lab, step = lab.steps[i]; state.step = i; state.own = false;
@@ -66,7 +76,7 @@ function paintChallenge() {
 function buildLab(id) {
   const lab = labOf(id), d = domainOf(id); state.lab = lab; document.body.dataset.accent = d.accent; document.title = `${lab.title} · ${EXAM.code}`;
   $("#where").textContent = `Domain ${d.id}: ${d.name} (${d.weight}%) · Task ${id}`; $("#title").textContent = lab.title; $("#problem").textContent = lab.problem;
-  $("#dots").innerHTML = lab.steps.map((_, i) => `<button type="button" aria-label="Step ${i + 1}"></button>`).join(""); $("#dots").querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => { stop(); goStep(i); }));
+  $("#dots").innerHTML = lab.steps.map((_, i) => `<button type="button" aria-label="Step ${i + 1}"></button>`).join(""); $("#dots").querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => visit(i)));
   $("#idea").textContent = lab.idea; $("#assume").textContent = lab.assume; $("#file").textContent = lab.code.name;
   $("#code").innerHTML = lab.code.text.split("\n").map(l => `<li><code>${/^\s*(\/\/|#|--)/.test(l) ? `<i>${esc(l)}</i>` : esc(l).replace(/(\s(?:\/\/|#) .*)$/, "<i>$1</i>") || " "}</code></li>`).join("");
   $("#traps").innerHTML = lab.traps.map(t => `<li>${esc(t)}</li>`).join("");
@@ -119,9 +129,9 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-$("#play").onclick = play; $("#back").onclick = () => { stop(); goStep(Math.max(0, state.step - 1)); }; $("#fwd").onclick = () => { stop(); goStep(Math.min(state.lab.steps.length - 1, state.step + 1)); };
+$("#play").onclick = play; $("#back").onclick = () => visit(state.step - 1); $("#fwd").onclick = () => visit(state.step + 1);
 $("#mine").onclick = () => goStep(state.step);
-$("#theme").onclick = () => { setTheme(state.theme === "dark" ? "light" : "dark"); saved.theme = state.theme; save(); }; $("#mute").onclick = () => { setMuted(!state.muted); saved.muted = state.muted; save(); };
+$("#theme").onclick = () => { setTheme(state.theme === "dark" ? "light" : "dark"); saved.theme = state.theme; save(); }; $("#mute").onclick = () => { setMuted(!state.muted); saved.quiet = state.muted; save(); };
 $("#copy").onclick = async () => { try { await navigator.clipboard.writeText(state.lab.code.text); $("#copy").textContent = "Copied"; } catch { $("#copy").textContent = "Select and copy"; } setTimeout(() => { $("#copy").textContent = "Copy"; }, 1500); };
 addEventListener("keydown", e => { if (!state.lab || e.target.closest("input,button,a,textarea") || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === "ArrowRight") $("#fwd").click(); else if (e.key === "ArrowLeft") $("#back").click(); else if (e.key === " ") { e.preventDefault(); play(); } });
 addEventListener("hashchange", route); addEventListener("resize", () => board.stage.resize());
