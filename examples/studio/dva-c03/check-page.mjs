@@ -38,9 +38,24 @@ await page.goto(url); await page.click("#start"); await page.waitForFunction(() 
 await page.click("#play"); await page.waitForFunction(() => __course.state.step === 1, null, { timeout: 30000 }).catch(() => expect(false, "Play did not reach the second step")); await page.click("#play");
 await page.locator('[data-id="queue"]').check(); for (const [id, v] of [["rate", 80], ["workers", 40]]) await page.locator(`[data-id="${id}"]`).fill(String(v));
 expect(await page.locator("#challenge").evaluate(e => e.classList.contains("won")), "challenge not solved by a correct answer"); expect(await page.locator("#mine").isVisible(), "no way back to the step");
-const quiz = LABS[0].quiz; await page.locator('[data-q="0"] button').nth(quiz[0].a.findIndex(a => !a[1])).click(); expect(/Not this one/.test(await page.locator('[data-q="0"] p').textContent()), "wrong answer not explained");
-for (const [i, q] of quiz.entries()) await page.locator(`[data-q="${i}"] button`).nth(q.a.findIndex(a => a[1])).click();
+const quiz = LABS[0].quiz; await page.locator('[data-q="0"] [data-k]').nth(quiz[0].a.findIndex(a => !a[1])).click(); expect(/Not this one/.test(await page.locator('[data-q="0"] p').textContent()), "wrong answer not explained");
+for (const [i, q] of quiz.entries()) await page.locator(`[data-q="${i}"] [data-k]`).nth(q.a.findIndex(a => a[1])).click();
 expect((await page.textContent("#progress")).startsWith("1 of"), "progress not counted"); await page.reload(); expect((await page.textContent("#progress")).startsWith("1 of"), "progress lost on reload");
+// Voice and subtitles: every Listen button starts its section, the subtitle shows its words, and both switches work and are remembered.
+for (const at of ["#1.1", "#map"]) {
+  await page.goto(url + at); await page.waitForTimeout(200);
+  for (const key of await page.locator("[data-read]:visible").evaluateAll(b => b.map(e => e.dataset.read))) {
+    await page.click(`[data-read="${key}"]`); await page.waitForTimeout(120);
+    const now = await page.evaluate(() => ({ key: __course.voice.job?.key, subtitle: document.querySelector("#subtitle").textContent, marked: document.querySelectorAll(".speaking").length }));
+    expect(now.key === key && now.subtitle && now.marked, `Listen did not read ${at} ${key}: ${JSON.stringify(now)}`);
+    await page.click("#hush"); expect(await page.locator("#bar").isHidden(), "Stop left the subtitles open");
+  }
+}
+await page.goto(`${url}#1.1`); await page.click("#settings"); await page.locator("#set-subtitles").uncheck(); expect(await page.locator("#say").isHidden(), "subtitles off still shows the words");
+await page.click('[data-read="traps"]'); await page.waitForTimeout(150); expect(await page.locator("#bar").isVisible() && await page.locator("#subtitle").isHidden(), "subtitles off still shows them in a section");
+await page.reload(); await page.click("#settings"); expect(!(await page.locator("#set-subtitles").isChecked()), "subtitles setting forgotten"); await page.locator("#set-voice").uncheck();
+expect(await page.locator('[data-read="traps"]').isHidden(), "Listen offered with voice and subtitles off"); expect(await page.locator("#say").isVisible(), "nothing explains the step with both off");
+await page.locator("#set-subtitles").check(); await page.locator("#set-voice").check(); await page.click("#settings");
 await page.click("#next"); await page.waitForFunction(() => location.hash.startsWith("#1.2")).catch(() => expect(false, "Next did not open 1.2"));
 await page.click('#rail a[href="#map"]'); await page.waitForTimeout(1500); await page.mouse.move(0, 0); for (const p of await page.evaluate(measure)) problems.push("map: " + p); await page.click('[data-hit="3.3"]'); await page.waitForTimeout(200); expect(await page.evaluate(() => location.hash.startsWith("#3.3")), "map stop did not open its lab");
 await browser.close(); console.log(problems.length ? [...new Set(problems)].join("\n") : `${LABS.length} labs, ${LABS.reduce((n, l) => n + l.steps.length, 0)} steps, ${views.length} window sizes: no problems.`); process.exitCode = problems.length ? 1 : 0;

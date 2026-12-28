@@ -10,15 +10,20 @@ This is a course page on the diagram engine (`src/studio/engine-c.ts`). It is no
 | How a lab is drawn | `scene.mjs` |
 | Skill notes and exam weights | `syllabus.mjs` |
 | AWS pages cited | `sources.mjs` |
-| The player and layout | `app.mjs`, `page.html`, `page.css` |
+| What each section says aloud, and how words are pronounced | `narration.mjs` |
+| Voice and subtitle timing | `voice.mjs` |
+| The player, settings and layout | `app.mjs`, `page.html`, `page.css` |
 
 Run from the repository root:
 
 ```sh
-node --test examples/studio/dva-c03/labs.test.mjs        # the models, against sums done by hand
+node --test examples/studio/dva-c03/*.test.mjs           # the models, against sums done by hand, and the narration
 node examples/studio/dva-c03/verify-sources.mjs          # reads AWS again and finds every quotation
 node examples/studio/dva-c03/build.mjs --voice           # records changed sentences, writes dist/dva-c03.html
+node examples/studio/dva-c03/build.mjs --site            # writes site/index.html
 node examples/studio/dva-c03/check-page.mjs              # walks every step in Chrome (needs Playwright)
 ```
 
-`site/` holds the page as published. After a change, build with `--out examples/studio/dva-c03/site/index.html`.
+Every section is recorded, one file for each lab in `site/voice/`. `dist/dva-c03.html` holds all of them, so it is large and works alone. `site/` is the published copy, which loads a lab's recordings when the lab opens. Settings has a switch each for voice and subtitles.
+
+`worker.js` serves `site/` on Cloudflare Pages from one commit. To publish, push, put the commit in place of `__SHA__` and deploy it to the `dva-c03` project.

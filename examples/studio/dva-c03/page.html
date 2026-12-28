@@ -8,38 +8,39 @@
 <style>/*CSS*/</style>
 </head>
 <body>
-<header id="top"><a href="#map"><b>DVA-C03</b> in twelve working models</a><span id="progress"></span><button id="mute" type="button"></button><button id="theme" type="button"></button></header>
+<header id="top"><a href="#map"><b>DVA-C03</b> in twelve working models</a><span id="progress"></span><button id="settings" type="button" aria-expanded="false" aria-controls="panel">Settings</button>
+  <div id="panel" role="group" aria-label="Settings" hidden><label class="toggle"><input id="set-voice" type="checkbox" role="switch"><span><b>Voice</b><small>Read lessons and sections aloud</small></span></label><label class="toggle"><input id="set-subtitles" type="checkbox" role="switch"><span><b>Subtitles</b><small>Show the words as they are spoken</small></span></label><label class="toggle"><input id="set-dark" type="checkbox" role="switch"><span><b>Dark theme</b><small>Light text on a dark page</small></span></label></div></header>
 <nav id="rail" aria-label="Exam tasks"></nav>
 <main>
   <section id="home">
-    <div class="hero"><h1>One small shop. Every task on the exam.</h1><p>Each stop on this map breaks in a way the exam asks about. Open one, watch it fail, fix it, then read the code that does the same on AWS.</p><button id="start" class="primary" type="button">Start studying</button></div>
+    <div class="hero"><h1>One small shop. Every task on the exam.</h1><p>Each stop on this map breaks in a way the exam asks about. Open one, watch it fail, fix it, then read the code that does the same on AWS.</p><div class="actions"><button id="start" class="primary" type="button">Start studying</button><button type="button" class="listen" data-read="intro"></button></div></div>
     <div id="stage-home"><div id="stage"><canvas id="canvas"></canvas><div id="hits"></div></div></div>
     <dl id="facts-exam"></dl>
-    <h2>What to learn, sized by its share of the score</h2>
+    <header class="line"><h2>What to learn, sized by its share of the score</h2><button type="button" class="listen" data-read="domains"></button></header>
     <div id="domains"></div>
     <p class="fine">An independent study aid, not made or endorsed by AWS. Domains, weights and task numbers follow the <a id="guide" target="_blank" rel="noopener">official DVA-C03 exam guide</a>, read on <span id="checked"></span>. November 30, 2026 was the last day to take DVA-C02. The models are simplified, and each one says how. Your progress stays in this browser.</p>
   </section>
   <section id="lab" hidden>
-    <div class="head"><p id="where"></p><h1 id="title"></h1><p id="problem"></p></div>
+    <div class="head"><p id="where"></p><h1 id="title"></h1><p id="problem"></p><button type="button" class="listen" data-read="problem"></button></div>
     <div class="bench">
       <div class="show">
         <div id="stage-lab"></div>
         <p id="say" aria-live="polite"></p>
         <div class="transport"><button id="play" class="primary" type="button"></button><button id="back" type="button" aria-label="Previous step">←</button><div id="dots"></div><button id="fwd" type="button" aria-label="Next step">→</button><span id="count"></span><button id="mine" type="button" hidden>Your settings. Return to the step</button></div>
-        <p id="silent" role="status" hidden>Your browser blocked the narration. Allow sound for this site, then press Play again.</p>
       </div>
-      <aside><dl id="read"></dl><h2>Change it</h2><div id="controls"></div><div id="challenge"><h3></h3><p></p></div></aside>
+      <aside><dl id="read"></dl><h2>Change it</h2><div id="controls"></div><div id="challenge"><h3></h3><button type="button" class="listen" data-read="challenge"></button><p></p></div></aside>
     </div>
-    <div class="idea"><p id="idea"></p><p>What the model assumes: <span id="assume"></span></p></div>
+    <div class="idea"><p id="idea"></p><p id="assumes">What the model assumes: <span id="assume"></span></p><button type="button" class="listen" data-read="idea"></button></div>
     <div class="two">
-      <section><header><h2>The script</h2><span id="file"></span><button id="copy" type="button">Copy</button></header><ol id="code"></ol></section>
-      <section><h2>Where the exam catches people</h2><ul id="traps"></ul><h2>Check yourself</h2><div id="quiz"></div></section>
+      <section><header><h2>The script</h2><span id="file"></span><button id="copy" type="button">Copy</button><button type="button" class="listen" data-read="code"></button></header><ol id="code"></ol></section>
+      <section><header class="line"><h2>Where the exam catches people</h2><button type="button" class="listen" data-read="traps"></button></header><ul id="traps"></ul><h2>Check yourself</h2><div id="quiz"></div></section>
     </div>
-    <section class="skills"><h2 id="task"></h2><ul id="skills"></ul></section>
-    <section class="facts"><h2>Where the facts come from</h2><ul id="facts"></ul></section>
+    <section class="skills"><header class="line"><h2 id="task"></h2><button type="button" class="listen" data-read="skills"></button></header><ul id="skills"></ul></section>
+    <section class="facts"><header class="line"><h2>Facts, and where they come from</h2><button type="button" class="listen" data-read="facts"></button></header><ul id="facts"></ul></section>
     <button id="next" class="primary" type="button"></button>
   </section>
 </main>
+<div id="bar" role="region" aria-label="Now reading" hidden><header><b></b><span></span><button id="hold" type="button"></button><button id="hush" type="button">Stop</button></header><p id="subtitle"></p><p id="trouble" role="status"></p></div>
 <script type="application/json" id="voice">/*VOICE*/</script>
 <script>/*APP*/</script>
 </body>

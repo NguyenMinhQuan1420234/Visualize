@@ -2,10 +2,12 @@ import { EXAM, DOMAINS, TASKS, SKILLS } from "./syllabus.mjs";
 import { LABS, labOf, settled } from "./labs.mjs";
 import { SOURCES, CHECKED } from "./sources.mjs";
 import { createBoard, drawMap, MAP, SCENES } from "./scene.mjs";
+import { feedback, HOME, sectionsOf, skillsOf } from "./narration.mjs";
+import { createVoice, phrases } from "./voice.mjs";
 
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const VOICE = JSON.parse($("#voice").textContent || "{}"), CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const domainOf = id => DOMAINS.find(d => d.id === id[0]), skillsOf = id => Object.entries(SKILLS).filter(([k]) => k.startsWith(id + "."));
+const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const domainOf = id => DOMAINS.find(d => d.id === id[0]);
 const link = id => `<a href="${SOURCES[id][1]}" target="_blank" rel="noopener">${esc(SOURCES[id][0])}</a>`;
 
 // Progress stays in this browser. A private window without storage still works; it just forgets.
@@ -14,28 +16,50 @@ try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 const answers = id => saved[id]?.quiz ?? [], isDone = id => labOf(id).quiz.every((_, i) => answers(id)[i]), doneSet = () => new Set(LABS.filter(l => isDone(l.id)).map(l => l.id));
 
-const state = { lab: null, step: 0, p: {}, t: 0, hold: 0, from: 0, to: 1, playing: false, own: false, muted: Boolean(saved.quiet), theme: saved.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), hot: null };
-const board = createBoard($("#canvas"), state.theme), audio = new Audio(); let timer = 0, rendered = "";
+const state = { lab: null, step: 0, p: {}, t: 0, hold: 0, from: 0, to: 1, playing: false, own: false, voice: saved.voice ?? !saved.quiet, subtitles: saved.subtitles ?? true, theme: saved.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), hot: null };
+const board = createBoard($("#canvas"), state.theme); let rendered = "", sections = {};
 
-function setTheme(t) { state.theme = t; document.documentElement.dataset.theme = t; board.setTheme(t); $("#theme").textContent = t === "dark" ? "Light" : "Dark"; }
-function setMuted(m) { state.muted = m; audio.muted = m; $("#mute").textContent = m ? "Turn sound on" : "Mute"; paintPlay(); }
+const voice = createVoice(JSON.parse($("#voice").textContent), { onLine: markLine, onPhrase: markPhrase, onChange: paintVoice });
 
-function stop() { state.playing = false; clearTimeout(timer); audio.pause(); audio.onended = null; paintPlay(); }
-function paintPlay() { $("#play").textContent = state.playing ? "Pause" : state.muted ? "Play without sound" : "Play with sound"; }
-/** One object URL per clip: Safari is unreliable with audio in data URLs. */
-const clipUrls = new Map();
-function clipUrl(say, clip) {
-  if (!clipUrls.has(say)) clipUrls.set(say, URL.createObjectURL(new Blob([Uint8Array.from(atob(clip.audio), c => c.charCodeAt(0))], { type: clip.type })));
-  return clipUrls.get(say);
+function setTheme(t) { state.theme = t; document.documentElement.dataset.theme = t; board.setTheme(t); $("#set-dark").checked = t === "dark"; }
+/** The two switches. A step's text is its subtitle, so it goes too, unless that would leave nothing to explain the animation. */
+function setVoice() {
+  voice.mute(!state.voice); $("#set-voice").checked = state.voice; $("#set-subtitles").checked = state.subtitles;
+  document.body.classList.toggle("no-subtitles", !state.subtitles); $("#say").hidden = !state.subtitles && state.voice;
+  if (!state.voice && !state.subtitles && voice.job?.key) voice.stop(); paintVoice();
 }
+
+/** Marks what is being spoken, and brings it into view if the reader has scrolled away from it. */
+function markLine(job, i) {
+  unmark(); const { on } = job.lines[i]; if (on) {
+    const marked = [...document.querySelectorAll(on)]; marked.forEach(e => e.classList.add("speaking"));
+    const top = marked[0]?.getBoundingClientRect().top, end = marked.at(-1)?.getBoundingClientRect().bottom;
+    if (top < 70 || end > innerHeight - 150) marked[marked.length >> 1].scrollIntoView({ block: "center", behavior: CALM ? "auto" : "smooth" });
+  }
+  paintVoice();
+}
+function markPhrase(k, job) { if (job.key) $("#subtitle").textContent = voice.text; else document.querySelectorAll("#say span").forEach((e, n) => e.classList.toggle("now", n === k)); }
+function unmark() { document.querySelectorAll(".speaking, #say .now").forEach(e => e.classList.remove("speaking", "now")); }
+
+function paintVoice() {
+  const { job, paused, trouble } = voice, key = job?.key, reading = Boolean(key); if (!job) unmark();
+  $("#play").textContent = state.playing ? "Pause" : state.voice ? "Play with sound" : state.subtitles ? "Play with subtitles" : "Play without sound";
+  document.querySelectorAll("[data-read]").forEach(b => { const on = b.dataset.read === key; b.hidden = !state.voice && !state.subtitles; b.textContent = on ? "Stop" : state.voice ? "Listen" : "Read along"; b.setAttribute("aria-label", `${b.textContent}: ${sections[b.dataset.read]?.title}`); });
+  $("#bar").hidden = !reading && !trouble; $("#bar header").hidden = !reading; $("#subtitle").hidden = !reading || !state.subtitles; $("#trouble").hidden = !trouble; $("#trouble").textContent = trouble;
+  document.body.classList.toggle("reading", reading); if (!reading) return;
+  $("#bar b").textContent = job.title; $("#bar span").textContent = job.lines.length > 1 ? `${voice.index + 1} of ${job.lines.length}` : ""; $("#hold").textContent = paused ? "Resume" : "Pause"; $("#subtitle").textContent = voice.text;
+}
+/** Reads one section aloud, or stops it if it is the one being read. */
+function readSection(key) { const again = voice.job?.key === key; stop(); if (!again) voice.say({ id: state.lab?.id ?? "home", key, ...sections[key] }); }
+/** Says one extra line, such as why an answer is right, when the reader wants a voice or subtitles. */
+function remark(key, title, text, on) { stop(); if (state.voice || state.subtitles) voice.say({ id: state.lab.id, key, title, lines: [{ text, on }] }); }
+
+function stop() { state.playing = false; voice.stop(); paintVoice(); }
 /** Say the current step. It moves on by itself only while the whole lesson is playing. */
 function speak() {
-  clearTimeout(timer); audio.pause(); audio.onended = null; $("#silent").hidden = true;
-  const say = state.lab.steps[state.step].say, clip = VOICE[say], next = () => { timer = setTimeout(() => { if (!state.playing) return; if (state.step < state.lab.steps.length - 1) { goStep(state.step + 1); speak(); } else stop(); }, 900); };
-  if (clip) { audio.src = clipUrl(say, clip); audio.muted = state.muted; audio.onended = next; audio.play().catch(e => { if (e.name === "AbortError") return; $("#silent").hidden = false; timer = setTimeout(next, clip.duration * 1000); }); }
-  else timer = setTimeout(next, say.split(" ").length * 380);
+  voice.say({ id: state.lab.id, gap: 900, lines: [{ text: state.lab.steps[state.step].say }], onDone: () => { if (!state.playing) return; if (state.step < state.lab.steps.length - 1) { goStep(state.step + 1); speak(); } else stop(); } });
 }
-function play() { if (state.playing) return stop(); if (state.own || state.step === state.lab.steps.length - 1) goStep(state.own ? state.step : 0); state.playing = true; paintPlay(); speak(); }
+function play() { if (state.playing) return stop(); if (state.own || state.step === state.lab.steps.length - 1) goStep(state.own ? state.step : 0); state.playing = true; speak(); }
 
 /** The reader chose a step: show it and say it. */
 function visit(i) { goStep(Math.max(0, Math.min(state.lab.steps.length - 1, i))); speak(); }
@@ -43,7 +67,7 @@ function visit(i) { goStep(Math.max(0, Math.min(state.lab.steps.length - 1, i)))
 function goStep(i) {
   const lab = state.lab, step = lab.steps[i]; state.step = i; state.own = false;
   state.p = { ...lab.defaults, ...step.set }; state.from = step.from ?? 0; state.to = step.to ?? lab.loop; state.t = CALM ? state.to : state.from; state.hold = 0;
-  $("#say").textContent = step.say; $("#count").textContent = `Step ${i + 1} of ${lab.steps.length}`;
+  $("#say").innerHTML = phrases(step.say).map(p => `<span>${esc(p)}</span>`).join(" "); $("#count").textContent = `Step ${i + 1} of ${lab.steps.length}`;
   document.querySelectorAll("#dots button").forEach((b, k) => b.setAttribute("aria-current", k === i ? "step" : "false"));
   document.querySelectorAll("#code li").forEach((li, k) => li.classList.toggle("hot", k + 1 >= step.hl[0] && k + 1 <= step.hl[1]));
   $("#mine").hidden = true; paintControls(); paintChallenge();
@@ -70,11 +94,12 @@ function paintControls() {
 function paintChallenge() {
   const { lab, p } = state, won = state.own && lab.challenge.check(p, settled(lab, p));
   if (won && !saved[lab.id]?.won) { saved[lab.id] = { ...saved[lab.id], won: true }; save(); }
+  if (won && !$("#challenge").classList.contains("won")) remark("solved", "Solved", lab.challenge.done, "#challenge");
   $("#challenge").classList.toggle("won", won); $("#challenge p").textContent = won ? lab.challenge.done : lab.challenge.prompt; $("#challenge h3").textContent = won ? "Solved" : "Your turn";
 }
 
 function buildLab(id) {
-  const lab = labOf(id), d = domainOf(id); state.lab = lab; document.body.dataset.accent = d.accent; document.title = `${lab.title} · ${EXAM.code}`;
+  const lab = labOf(id), d = domainOf(id); state.lab = lab; sections = sectionsOf(lab); if (state.voice) voice.load(id); document.body.dataset.accent = d.accent; document.title = `${lab.title} · ${EXAM.code}`;
   $("#where").textContent = `Domain ${d.id}: ${d.name} (${d.weight}%) · Task ${id}`; $("#title").textContent = lab.title; $("#problem").textContent = lab.problem;
   $("#dots").innerHTML = lab.steps.map((_, i) => `<button type="button" aria-label="Step ${i + 1}"></button>`).join(""); $("#dots").querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => visit(i)));
   $("#idea").textContent = lab.idea; $("#assume").textContent = lab.assume; $("#file").textContent = lab.code.name;
@@ -87,10 +112,10 @@ function buildLab(id) {
 }
 function buildQuiz() {
   const { id, quiz } = state.lab;
-  $("#quiz").innerHTML = quiz.map((q, i) => `<fieldset data-q="${i}"><legend>${esc(q.q)}</legend>${q.a.map(([a], k) => `<button type="button" data-k="${k}">${esc(a)}</button>`).join("")}<p role="status"></p></fieldset>`).join("");
-  $("#quiz").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
-    const box = b.closest("fieldset"), i = Number(box.dataset.q), [, right, why] = quiz[i].a[b.dataset.k];
-    box.querySelectorAll("button").forEach(x => x.classList.remove("right", "wrong")); b.classList.add(right ? "right" : "wrong"); box.querySelector("p").textContent = (right ? "Right. " : "Not this one. ") + why;
+  $("#quiz").innerHTML = quiz.map((q, i) => `<fieldset data-q="${i}"><legend>${esc(q.q)}</legend><button type="button" class="listen" data-read="quiz${i}"></button>${q.a.map(([a], k) => `<button type="button" data-k="${k}">${esc(a)}</button>`).join("")}<p role="status"></p></fieldset>`).join("");
+  $("#quiz").querySelectorAll("[data-k]").forEach(b => b.addEventListener("click", () => {
+    const box = b.closest("fieldset"), i = Number(box.dataset.q), answer = quiz[i].a[b.dataset.k], right = answer[1];
+    box.querySelectorAll("[data-k]").forEach(x => x.classList.remove("right", "wrong")); b.classList.add(right ? "right" : "wrong"); box.querySelector("p").textContent = feedback(answer); remark("answer", `Question ${i + 1}`, feedback(answer), `[data-q="${i}"] p`);
     if (right) { const list = [...answers(id)]; list[i] = true; saved[id] = { ...saved[id], quiz: list }; save(); paintRail(); }
   }));
 }
@@ -101,7 +126,7 @@ function paintRail() {
   $("#progress").textContent = `${done.size} of ${LABS.length} tasks done`;
 }
 function buildMap() {
-  state.lab = null; document.title = `${EXAM.code} in twelve working models`; delete document.body.dataset.accent;
+  state.lab = null; sections = HOME; if (state.voice) voice.load("home"); document.title = `${EXAM.code} in twelve working models`; delete document.body.dataset.accent;
   const done = doneSet();
   $("#domains").innerHTML = DOMAINS.map(d => `<section data-accent="${d.accent}" style="--w:${d.weight}"><header><h3>${esc(d.name)}</h3><b>${d.weight}%</b></header><ul>${LABS.filter(l => l.id[0] === d.id).map(l => `<li><a href="#${l.id}" data-map="${l.id}"><span>${done.has(l.id) ? "✓" : l.id}</span><div><b>${esc(l.title)}</b><small>${esc(TASKS[l.id])} · ${skillsOf(l.id).length} skills</small></div></a></li>`).join("")}</ul></section>`).join("");
   document.querySelectorAll("[data-map]").forEach(a => { for (const e of ["mouseenter", "focus"]) a.addEventListener(e, () => { state.hot = a.dataset.map; }); for (const e of ["mouseleave", "blur"]) a.addEventListener(e, () => { state.hot = null; }); });
@@ -115,12 +140,12 @@ function route() {
   $("#home").hidden = Boolean(lab); $("#lab").hidden = !lab; document.body.classList.toggle("home", !lab);
   (lab ? $("#stage-lab") : $("#stage-home")).append($("#stage")); $("#hits").hidden = Boolean(lab);
   if (lab) { buildLab(id); if (step > 1 && step <= lab.steps.length) goStep(step - 1); } else buildMap();
-  paintRail(); scrollTo(0, 0); board.stage.resize();
+  paintRail(); paintVoice(); scrollTo(0, 0); board.stage.resize();
 }
 
 let last = performance.now();
 function tick(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; voice.tick();
   if (state.lab) {
     if (!CALM) { if (state.t < state.to) state.t = Math.min(state.to, state.t + dt); else if ((state.hold += dt) > 2.4) { state.t = state.from; state.hold = 0; } }
     const m = state.lab.model(state.p, state.t); board.frame(b => SCENES[state.lab.id](b, m, state.p), dt);
@@ -131,11 +156,17 @@ function tick(now) {
 
 $("#play").onclick = play; $("#back").onclick = () => visit(state.step - 1); $("#fwd").onclick = () => visit(state.step + 1);
 $("#mine").onclick = () => goStep(state.step);
-$("#theme").onclick = () => { setTheme(state.theme === "dark" ? "light" : "dark"); saved.theme = state.theme; save(); }; $("#mute").onclick = () => { setMuted(!state.muted); saved.quiet = state.muted; save(); };
+document.addEventListener("click", e => { const b = e.target.closest("[data-read]"); if (b) readSection(b.dataset.read); if (!e.target.closest("#panel, #settings")) openSettings(false); });
+$("#hold").onclick = () => { if (voice.paused) voice.resume(); else voice.pause(); }; $("#hush").onclick = stop;
+function openSettings(open) { $("#panel").hidden = !open; $("#settings").setAttribute("aria-expanded", String(open)); }
+$("#settings").onclick = () => openSettings($("#panel").hidden);
+$("#set-voice").onchange = e => { state.voice = saved.voice = e.target.checked; save(); setVoice(); if (state.voice) voice.load(state.lab?.id ?? "home"); };
+$("#set-subtitles").onchange = e => { state.subtitles = saved.subtitles = e.target.checked; save(); setVoice(); };
+$("#set-dark").onchange = e => { setTheme(e.target.checked ? "dark" : "light"); saved.theme = state.theme; save(); };
 $("#copy").onclick = async () => { try { await navigator.clipboard.writeText(state.lab.code.text); $("#copy").textContent = "Copied"; } catch { $("#copy").textContent = "Select and copy"; } setTimeout(() => { $("#copy").textContent = "Copy"; }, 1500); };
-addEventListener("keydown", e => { if (!state.lab || e.target.closest("input,button,a,textarea") || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === "ArrowRight") $("#fwd").click(); else if (e.key === "ArrowLeft") $("#back").click(); else if (e.key === " ") { e.preventDefault(); play(); } });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#panel").hidden) { openSettings(false); $("#settings").focus(); return; } if (!state.lab || e.target.closest("input,button,a,textarea") || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === "ArrowRight") $("#fwd").click(); else if (e.key === "ArrowLeft") $("#back").click(); else if (e.key === " ") { e.preventDefault(); play(); } });
 addEventListener("hashchange", route); addEventListener("resize", () => board.stage.resize());
 $("#start").onclick = () => { location.hash = (LABS.find(l => !isDone(l.id)) ?? LABS[0]).id; }; $("#checked").textContent = CHECKED;
 $("#facts-exam").innerHTML = [["Scored questions", EXAM.scored], ["Unscored, not marked as such", EXAM.unscored], ["Score to pass", `${EXAM.pass} of 1,000`], ["Skills listed", Object.keys(SKILLS).length]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(""); $("#guide").href = SOURCES.guide[1];
-setTheme(state.theme); setMuted(state.muted); route(); requestAnimationFrame(tick);
-globalThis.__course = { state, labs: LABS, settled, goStep, change, seek: t => { state.t = t; state.hold = -1e9; state.to = Math.min(state.to, t); } };
+setTheme(state.theme); setVoice(); route(); requestAnimationFrame(tick);
+globalThis.__course = { state, voice, labs: LABS, settled, goStep, change, seek: t => { state.t = t; state.hold = -1e9; state.to = Math.min(state.to, t); } };
